@@ -83,7 +83,7 @@
 </main>
 <script>
 const boardEl=document.getElementById('board');
-let net=null,ready=false,mySide=null,remoteMove=false;let board=[],turn='w',selected=null,moves=[],chainFrom=null,capturedChain=[],gameOver=false,lastMove=[],fuk=[];
+let session=null,retry=null,leaving=false,net=null,ready=false,mySide=null,remoteMove=false;let board=[],turn='w',selected=null,moves=[],chainFrom=null,capturedChain=[],gameOver=false,lastMove=[],fuk=[];
 const dirs=[[-1,-1],[-1,1],[1,-1],[1,1]],inside=(r,c)=>r>=0&&r<8&&c>=0&&c<8,idx=(r,c)=>r*8+c;
 function start(){autoRoute=[];clearTimeout(botTimer);if(motion){motion.cancel();motion=null;}board=Array(64).fill(null);for(let r=0;r<3;r++)for(let c=0;c<8;c++)if((r+c)%2)board[idx(r,c)]={side:'b',king:false};for(let r=5;r<8;r++)for(let c=0;c<8;c++)if((r+c)%2)board[idx(r,c)]={side:'w',king:false};turn='w';selected=null;moves=[];chainFrom=null;capturedChain=[];gameOver=false;lastMove=[];fuk=[];say('Выберите шашку, затем клетку для хода');render()}
 function pieceMoves(from,capturesOnly=false,already=[]){const p=board[from];if(!p)return[];const r=from>>3,c=from%8,out=[];
@@ -92,7 +92,7 @@ function pieceMoves(from,capturesOnly=false,already=[]){const p=board[from];if(!
  else{for(const [dr,dc] of dirs){let nr=r+dr,nc=c+dc,victim=null;while(inside(nr,nc)){let at=idx(nr,nc),q=board[at];if(q){if(q.side===p.side||victim!==null||already.includes(at))break;victim=at}else if(victim===null){if(!capturesOnly)out.push({from,to:at,captured:[]})}else out.push({from,to:at,captured:[victim]});nr+=dr;nc+=dc}}}
  return out}
 function allMoves(side){let caps=[],normal=[];for(let i=0;i<64;i++)if(board[i]?.side===side){let m=pieceMoves(i);caps.push(...m.filter(x=>x.captured.length));normal.push(...m.filter(x=>!x.captured.length))}return {captures:caps,normal}}
-function tap(i){if(net&&(!ready||turn!==mySide))return;if(isBot())return;if(motion)return;if(gameOver)return;if(selected!==null){
+function tap(i){if((net||session)&&(!ready||turn!==mySide))return;if(isBot())return;if(motion)return;if(gameOver)return;if(selected!==null){
  const route=capturePreview().routes.get(i);
  if(route){autoRoute=route.slice(1);play(route[0]);return}
  let m=moves.find(x=>x.to===i);if(m){play(m);return}}
@@ -100,7 +100,7 @@ function tap(i){if(net&&(!ready||turn!==mySide))return;if(isBot())return;if(moti
  if(chainFrom===null){selected=null;moves=[];render()}}
 let motion=null,botTimer=null,autoRoute=[];
 const mode=document.getElementById('mode');
-function isBot(){return !net&&mode.value!=='local'&&turn==='b'}
+function isBot(){return !net&&!session&&mode.value!=='local'&&turn==='b'}
 mode.onchange=start;
 function scheduleBot(){clearTimeout(botTimer);if(!isBot()||gameOver)return;botTimer=setTimeout(botMove,450)}
 function simulate(m,fn){const saved=board;board=board.map(p=>p?{...p}:null);try{const p=board[m.from];board[m.from]=null;board[m.to]=p;for(const i of m.captured)board[i]=null;if((p.side==='b'&&m.to>=56)||(p.side==='w'&&m.to<8))p.king=true;return fn()}finally{board=saved}}
@@ -123,7 +123,7 @@ function play(m){
  motion=animation;
  animation.onfinish=()=>{if(motion!==animation)return;motion=null;commitMove(m);animation.cancel();};
 }
-function commitMove(m){if(net&&!remoteMove){net.send(JSON.stringify({type:'move',from:m.from,to:m.to}));}woodClick(m.captured.length>0);let p=board[m.from];
+function commitMove(m){if(session&&!remoteMove){if(!net||net.readyState!==1||!ready)return;net.send(JSON.stringify({type:'move',from:m.from,to:m.to}));}woodClick(m.captured.length>0);let p=board[m.from];
  // Variant requested: capture is optional, but a piece that could capture is removed
  // if the player chooses a quiet move instead.
  let forfeited=[];
@@ -161,7 +161,7 @@ function capturePreview(){
 }
 function render(){const preview=capturePreview();let targets=new Set(moves.map(m=>m.to));for(let i=0;i<64;i++){let r=i>>3,c=i%8,cell=boardEl.children[i]||document.createElement('button');cell.type='button';cell.className='cell '+((r+c)%2?'dark':'pale');cell.setAttribute('aria-label',`Ряд ${r+1}, столбец ${c+1}`);if(selected===i)cell.classList.add('selected');if(targets.has(i))cell.classList.add('target');if(preview.victims.has(i))cell.classList.add('capture-victim');if(preview.routes.has(i)&&!targets.has(i))cell.classList.add('future-target');if(lastMove.includes(i))cell.classList.add('last');cell.onclick=()=>tap(i);cell.replaceChildren();let p=board[i];if(p){let disk=document.createElement('span');disk.className='piece '+(p.side==='w'?'white':'black')+(p.king?' king':'');cell.appendChild(disk)}if(!cell.parentNode)boardEl.appendChild(cell)}
  let w=board.filter(p=>p?.side==='w').length,b=board.filter(p=>p?.side==='b').length;drawTray('whiteTray',12-w,'white');drawTray('blackTray',12-b,'black');document.getElementById('turn').textContent=gameOver?document.getElementById('message').textContent:(turn==='w'?'Ход белых':'Ход чёрных')}
-document.getElementById('restart').addEventListener('click',()=>{if(!net)start()});document.getElementById('clear').addEventListener('click',()=>{if(!motion&&chainFrom===null&&!fuk.length){selected=null;moves=[];render()}});start();
+document.getElementById('restart').addEventListener('click',()=>{if(!net&&!session)start()});document.getElementById('clear').addEventListener('click',()=>{if(!motion&&chainFrom===null&&!fuk.length){selected=null;moves=[];render()}});start();
 
 let musicOn=false,musicAudio=null,musicGain=null,musicTimer=null,musicStep=0;
 const musicChords=[[48,55,60,64,67],[45,52,57,60,64],[41,48,53,57,60],[43,50,55,59,62]];
@@ -182,20 +182,21 @@ function connectRoom(action){
  const code=roomCode.value.trim().toUpperCase();
  if(action==='join'&&!/^[A-Z0-9]{6}$/.test(code)){roomStatus.textContent='Введите шесть букв или цифр.';return}
  const ws=new WebSocket((location.protocol==='https:'?'wss:':'ws:')+'//'+location.host+'/ws');
- net=ws;ready=false;mode.value='local';mode.disabled=true;document.getElementById('restart').disabled=true;start();
+ net=ws;ready=false;leaving=false;mode.value='local';mode.disabled=true;document.getElementById('restart').disabled=true;if(action!=='resume')start();
  roomStatus.textContent='Подключение…';
- ws.onopen=()=>ws.send(JSON.stringify({type:action,code}));
+ ws.onopen=()=>ws.send(JSON.stringify({type:action,code,token:session?.token}));
  ws.onmessage=e=>{if(net!==ws)return;const m=JSON.parse(e.data);
- if(m.type==='room'){mySide=m.side;roomCode.value=m.code;roomStatus.textContent='Ваш цвет: '+(mySide==='w'?'белые':'чёрные')+'. Код: '+m.code+'. Ожидание соперника.'}
- if(m.type==='ready'){ready=true;roomStatus.textContent='Соперник подключён. Ваш цвет: '+(mySide==='w'?'белые':'чёрные');start()}
+ if(m.type==='room'){session={token:m.token};mySide=m.side;roomCode.value=m.code;roomStatus.textContent='Ваш цвет: '+(mySide==='w'?'белые':'чёрные')+'. Код: '+m.code+'. Ожидание соперника.'}
+ if(m.type==='sync'){start();remoteMove=true;try{for(const x of m.history){const a=(chainFrom===null?pieceMoves(x.from):pieceMoves(chainFrom,true,capturedChain)).find(y=>y.from===x.from&&y.to===x.to);if(!a)throw Error('sync');commitMove(a)}}catch(e){roomStatus.textContent='Ошибка восстановления';return}finally{remoteMove=false}ready=m.ready;roomStatus.textContent=ready?'Связь восстановлена. Игра продолжается.':'Ожидание соперника…'} 
+ if(m.type==='ready'){ready=true;roomStatus.textContent='Соперник подключён. Ваш цвет: '+(mySide==='w'?'белые':'чёрные')}
  if(m.type==='move'){const legal=(chainFrom===null?pieceMoves(m.from):pieceMoves(chainFrom,true,capturedChain)).find(x=>x.from===m.from&&x.to===m.to);if(!legal||turn===mySide||board[m.from]?.side!==turn){ready=false;roomStatus.textContent='Ошибка синхронизации. Создайте новую комнату.';return}remoteMove=true;try{commitMove(legal)}finally{remoteMove=false}}
- if(m.type==='left'){ready=false;roomStatus.textContent='Соперник отключился.'}
- if(m.type==='error'){roomStatus.textContent=m.message;ws.close()}
+ if(m.type==='left'){ready=false;roomStatus.textContent='Соперник отключился. Ждём возвращения…'}
+ if(m.type==='error'){roomStatus.textContent=m.message;session=null;ws.close()}
  };
- ws.onclose=()=>{if(net!==ws)return;net=null;ready=false;mode.disabled=false;document.getElementById('restart').disabled=false;roomStatus.textContent+=' Соединение закрыто.'};
+ ws.onclose=()=>{if(net!==ws)return;net=null;ready=false;if(session&&!leaving){roomStatus.textContent='Связь потеряна. Переподключение…';retry=setTimeout(()=>connectRoom('resume'),2000)}else{mode.disabled=false;document.getElementById('restart').disabled=false;roomStatus.textContent+=' Соединение закрыто.'}};
  ws.onerror=()=>{roomStatus.textContent='Не удалось подключиться к серверу.'};
 }
 document.getElementById('roomCreate').onclick=()=>connectRoom('create');
 document.getElementById('roomJoin').onclick=()=>connectRoom('join');
-document.getElementById('roomLeave').onclick=()=>{if(net)net.close();};
+document.getElementById('roomLeave').onclick=()=>{leaving=true;session=null;clearTimeout(retry);if(net){if(net.readyState===1)net.send(JSON.stringify({type:'leave'}));net.close()}else{mode.disabled=false;document.getElementById('restart').disabled=false}};
 </script></body></html>
